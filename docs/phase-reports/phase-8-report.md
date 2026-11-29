@@ -27,4 +27,4 @@
 
 ## 4. Concepts & Quiz Score
 - **Phase 8 Learning Quiz:** `3 / 3` (understood per-IP rate limiting, stack-trace leakage, and `X-Content-Type-Options: nosniff`).
-- **Phase 8 Implementation Quiz:** Pending user submission.
+- **Phase 8 Implementation Quiz:** `3 / 3` (understood `/health` exemption, missing `access-control-allow-origin`, and Defense in Depth).
