@@ -9,9 +9,10 @@ class Settings(BaseSettings):
     environment: str = "development"
     cors_origins: str = "http://localhost:3000"
 
-    # Upload security limits
+    # Upload & rate-limit security
     max_upload_size_mb: int = 20
     max_pdf_pages: int = 100
+    rate_limit_per_minute: int = 60
 
     # Supabase (optional in local guest-only/test mode)
     supabase_url: str = ""

@@ -1,5 +1,8 @@
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.ai import router as v1_ai_router
 from app.api.v1.convert import router as v1_convert_router
@@ -8,12 +11,18 @@ from app.api.v1.pdf import router as v1_pdf_router
 from app.api.v1.uploads import router as v1_uploads_router
 from app.api.v1.workflows import router as v1_workflows_router
 from app.core.config import settings
+from app.core.security_middleware import RateLimitMiddleware, SecurityHeadersMiddleware
+
+logger = logging.getLogger("documenthub.api")
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     description="Free, privacy-first intelligent document processing API.",
 )
+
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware)
 
 # Allow our Next.js frontend origin to communicate with this backend API.
 app.add_middleware(
@@ -23,6 +32,17 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def safe_global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Log unexpected errors safely without leaking stack traces or secrets to clients."""
+    logger.error("Unhandled error on %s %s: %s", request.method, request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected internal error occurred."},
+    )
+
 
 app.include_router(v1_uploads_router)
 app.include_router(v1_pdf_router)
