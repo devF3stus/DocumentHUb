@@ -1,8 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  classifyDocument,
+  compareDocuments,
+  extractInformation,
+  suggestFilename,
+  summarizeDocument,
+} from "@/features/ai/api";
 
-type AiAction = "summarize" | "classify" | "extract" | "suggest-filename" | "compare";
+export type AiAction = "summarize" | "classify" | "extract" | "suggest-filename" | "compare";
 
 interface AiStatus {
   provider: string;
@@ -13,9 +20,13 @@ interface AiStatus {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export function AiAssistantWorkspace() {
+export function AiAssistantWorkspace({
+  initialOperation = "summarize",
+}: {
+  initialOperation?: AiAction;
+} = {}) {
   const [status, setStatus] = useState<AiStatus | null>(null);
-  const [action, setAction] = useState<AiAction>("summarize");
+  const [action, setAction] = useState<AiAction>(initialOperation);
   const [textA, setTextA] = useState<string>("");
   const [textB, setTextB] = useState<string>("");
   const [running, setRunning] = useState<boolean>(false);
@@ -46,20 +57,17 @@ export function AiAssistantWorkspace() {
     setResultJson(null);
 
     try {
-      const payload =
-        action === "compare"
-          ? { text_a: textA, text_b: textB }
-          : { text: textA };
-
-      const res = await fetch(`${API_URL}/api/v1/ai/${action}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.detail ?? `AI request failed (HTTP ${res.status})`);
+      let body: unknown;
+      if (action === "summarize") {
+        body = await summarizeDocument(textA);
+      } else if (action === "classify") {
+        body = await classifyDocument(textA);
+      } else if (action === "extract") {
+        body = await extractInformation(textA);
+      } else if (action === "suggest-filename") {
+        body = await suggestFilename(textA);
+      } else {
+        body = await compareDocuments(textA, textB);
       }
 
       setResultJson(JSON.stringify(body, null, 2));
@@ -71,25 +79,29 @@ export function AiAssistantWorkspace() {
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-950/70 p-5 space-y-4">
+    <section className="rounded-card border border-border bg-surface p-5 space-y-4 shadow-card">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-slate-200">
+          <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight text-text">
+            <span
+              aria-hidden="true"
+              className="inline-block h-2.5 w-2.5 rounded-full bg-hub-ai"
+            />
             AI Document Assistant (Optional)
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-muted mt-0.5">
             Suggestions only—never required for PDF, Word, or OCR tools.
           </p>
         </div>
         {status && (
-          <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-300">
+          <span className="rounded-full border border-border bg-surface-2 px-2.5 py-1 text-xs text-muted">
             {status.provider} ({status.configured ? "ready" : "no key"})
           </span>
         )}
       </div>
 
       {status?.privacy_disclosure && (
-        <p className="rounded-lg border border-sky-900/50 bg-sky-950/20 p-2.5 text-xs text-sky-300">
+        <p className="rounded-sm border border-border bg-primary-soft p-2.5 text-xs text-text">
           {status.privacy_disclosure}
         </p>
       )}
@@ -108,10 +120,10 @@ export function AiAssistantWorkspace() {
             key={key}
             type="button"
             onClick={() => setAction(key)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`rounded-sm px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
               action === key
-                ? "bg-indigo-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                ? "bg-primary text-on-primary"
+                : "bg-surface-2 text-text hover:bg-primary-soft"
             }`}
           >
             {label}
@@ -125,7 +137,7 @@ export function AiAssistantWorkspace() {
           value={textA}
           onChange={(e) => setTextA(e.target.value)}
           placeholder="Paste extracted document text here..."
-          className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-xs text-slate-100"
+          className="w-full rounded-sm border border-border bg-surface-2 p-2.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
         />
 
         {action === "compare" && (
@@ -134,7 +146,7 @@ export function AiAssistantWorkspace() {
             value={textB}
             onChange={(e) => setTextB(e.target.value)}
             placeholder="Paste Document B text to compare..."
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-xs text-slate-100"
+            className="w-full rounded-sm border border-border bg-surface-2 p-2.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           />
         )}
 
@@ -142,20 +154,20 @@ export function AiAssistantWorkspace() {
           type="button"
           onClick={handleRun}
           disabled={running}
-          className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white transition-colors"
+          className="w-full rounded-sm bg-primary hover:bg-primary-hover disabled:opacity-50 px-4 py-2 text-xs font-semibold text-on-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
         >
           {running ? "Analyzing..." : "Get AI Suggestion"}
         </button>
       </div>
 
       {resultJson && (
-        <pre className="rounded-lg border border-emerald-900/60 bg-emerald-950/20 p-3 text-xs text-emerald-300 overflow-x-auto">
+        <pre className="rounded-sm border border-border bg-success-soft p-3 text-xs text-success overflow-x-auto">
           {resultJson}
         </pre>
       )}
 
       {error && (
-        <p className="rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5 text-xs text-rose-300">
+        <p className="rounded-sm border border-border bg-danger-soft p-2.5 text-xs text-danger">
           {error}
         </p>
       )}
