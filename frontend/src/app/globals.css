@@ -1,26 +1,149 @@
 @import "tailwindcss";
 
+/*
+ * DocumentHub Semantic Design Tokens (Tailwind v4)
+ *
+ * Colors:
+ *   bg-canvas, bg-surface, bg-surface-2, border-border
+ *   text-text, text-muted
+ *   bg-primary, hover:bg-primary-hover, bg-primary-soft, text-on-primary, ring-ring
+ *   text-success, bg-success-soft, text-warning, bg-warning-soft, text-danger, bg-danger-soft
+ *   Hub tints: bg-hub-pdf-soft, text-hub-pdf, bg-hub-convert-soft, text-hub-convert,
+ *              bg-hub-ocr-soft, text-hub-ocr, bg-hub-ai-soft, text-hub-ai,
+ *              bg-hub-workflow-soft, text-hub-workflow
+ * Radius: rounded-sm (8px), rounded-md (12px), rounded-lg (16px), rounded-xl (20px), rounded-card (16px)
+ * Shadows: shadow-card, shadow-float
+ * Font: font-sans (Plus Jakarta Sans + system fallback)
+ */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+
+  --canvas: #F6F8FB;
+  --surface: #FFFFFF;
+  --surface-2: #F1F5F9;
+  --border: #E2E8F0;
+  --text: #0F172A;
+  --text-muted: #475569;
+
+  --primary: #2563EB;
+  --primary-hover: #1D4ED8;
+  --primary-soft: #EAF1FF;
+  --on-primary: #FFFFFF;
+  --ring: #2563EB;
+
+  --success: #059669;
+  --success-soft: #E7F7F0;
+  --warning: #B45309;
+  --warning-soft: #FEF3E2;
+  --danger: #DC2626;
+  --danger-soft: #FDECEC;
+
+  --hub-pdf-soft: #E7F7F0;
+  --hub-pdf: #059669;
+  --hub-convert-soft: #F1ECFF;
+  --hub-convert: #7C3AED;
+  --hub-ocr-soft: #FEF3E2;
+  --hub-ocr: #D97706;
+  --hub-ai-soft: #ECEEFF;
+  --hub-ai: #4F46E5;
+  --hub-workflow-soft: #E6F6F4;
+  --hub-workflow: #0D9488;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  --shadow-card: 0 1px 3px 0 rgb(15 23 42 / 0.06), 0 1px 2px -1px rgb(15 23 42 / 0.06);
+  --shadow-float: 0 10px 25px -5px rgb(15 23 42 / 0.12), 0 4px 10px -6px rgb(15 23 42 / 0.08);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #0B1220;
+  --surface: #111A2E;
+  --surface-2: #17223A;
+  --border: #24324D;
+  --text: #E8EEF8;
+  --text-muted: #94A3B8;
+
+  --primary: #2563EB;
+  --primary-hover: #1D4ED8;
+  --primary-soft: #172A4D;
+  --on-primary: #FFFFFF;
+  --ring: #60A5FA;
+
+  --success: #34D399;
+  --success-soft: #0F2E25;
+  --warning: #FBBF24;
+  --warning-soft: #33260C;
+  --danger: #FDA4AF;
+  --danger-soft: #3A0D18;
+
+  --hub-pdf-soft: #0F2E25;
+  --hub-pdf: #34D399;
+  --hub-convert-soft: #251A47;
+  --hub-convert: #A78BFA;
+  --hub-ocr-soft: #33260C;
+  --hub-ocr: #FBBF24;
+  --hub-ai-soft: #1E2150;
+  --hub-ai: #818CF8;
+  --hub-workflow-soft: #0E2E2B;
+  --hub-workflow: #2DD4BF;
+
+  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.25);
+  --shadow-float: 0 10px 24px -6px rgb(0 0 0 / 0.45);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-on-primary: var(--on-primary);
+  --color-ring: var(--ring);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --color-hub-pdf-soft: var(--hub-pdf-soft);
+  --color-hub-pdf: var(--hub-pdf);
+  --color-hub-convert-soft: var(--hub-convert-soft);
+  --color-hub-convert: var(--hub-convert);
+  --color-hub-ocr-soft: var(--hub-ocr-soft);
+  --color-hub-ocr: var(--hub-ocr);
+  --color-hub-ai-soft: var(--hub-ai-soft);
+  --color-hub-ai: var(--hub-ai);
+  --color-hub-workflow-soft: var(--hub-workflow-soft);
+  --color-hub-workflow: var(--hub-workflow);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-card: var(--radius-lg);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-float: var(--shadow-float);
+
+  --font-sans: var(--font-plus-jakarta-sans), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--canvas);
+  color: var(--text);
 }

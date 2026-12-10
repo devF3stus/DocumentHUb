@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
+import { postConvertForm } from "@/features/convert/api";
 
-type ConversionOp =
+export type ConversionOp =
   | "docx-to-pdf"
   | "pdf-to-docx"
   | "docx-to-txt"
@@ -107,10 +108,12 @@ const OPS: Record<ConversionOp, OpMeta> = {
   },
 };
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-export function ConversionWorkspace() {
-  const [op, setOp] = useState<ConversionOp>("pdf-to-docx");
+export function ConversionWorkspace({
+  initialOperation = "pdf-to-docx",
+}: {
+  initialOperation?: ConversionOp;
+} = {}) {
+  const [op, setOp] = useState<ConversionOp>(initialOperation);
   const [files, setFiles] = useState<File[]>([]);
   const [title, setTitle] = useState<string>("");
   const [text, setText] = useState<string>("");
@@ -169,17 +172,11 @@ export function ConversionWorkspace() {
         if (title.trim()) formData.append("title", title.trim());
       }
 
-      const res = await fetch(`${API_URL}${meta.endpoint}`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.detail ?? `Conversion failed (HTTP ${res.status})`);
-      }
-
-      const blob = await res.blob();
+      const { blob } = await postConvertForm(
+        meta.endpoint,
+        formData,
+        meta.outputName
+      );
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -198,12 +195,16 @@ export function ConversionWorkspace() {
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-950/70 p-5 space-y-4">
+    <section className="rounded-card border border-border bg-surface p-5 space-y-4 shadow-card">
       <div>
-        <h2 className="text-sm font-semibold text-slate-200">
+        <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight text-text">
+          <span
+            aria-hidden="true"
+            className="inline-block h-2.5 w-2.5 rounded-full bg-hub-convert"
+          />
           Document Conversion &amp; Word Studio
         </h2>
-        <p className="text-xs text-slate-400 mt-0.5">{meta.description}</p>
+        <p className="text-xs text-muted mt-0.5">{meta.description}</p>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -212,10 +213,10 @@ export function ConversionWorkspace() {
             key={key}
             type="button"
             onClick={() => handleOpChange(key)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`rounded-sm px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
               op === key
-                ? "bg-violet-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                ? "bg-primary text-on-primary"
+                : "bg-surface-2 text-text hover:bg-primary-soft"
             }`}
           >
             {OPS[key].label}
@@ -231,7 +232,7 @@ export function ConversionWorkspace() {
             multiple={meta.multiple}
             onChange={handleFileChange}
             disabled={processing}
-            className="block w-full text-xs text-slate-300 file:mr-4 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-medium file:text-slate-200 hover:file:bg-slate-700"
+            className="block w-full text-xs text-text file:mr-4 file:rounded-sm file:border file:border-border file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-medium file:text-text hover:file:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           />
         )}
 
@@ -241,7 +242,7 @@ export function ConversionWorkspace() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Optional document title"
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
+            className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           />
         )}
 
@@ -251,26 +252,26 @@ export function ConversionWorkspace() {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Enter document text..."
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
+            className="w-full rounded-sm border border-border bg-surface-2 px-3 py-2 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           />
         )}
 
         <button
           type="submit"
           disabled={processing}
-          className="w-full rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white transition-colors"
+          className="w-full rounded-sm bg-primary hover:bg-primary-hover disabled:opacity-50 px-4 py-2 text-xs font-semibold text-on-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
         >
           {processing ? "Converting..." : `Run ${meta.label}`}
         </button>
       </form>
 
       {successMsg && (
-        <p className="rounded-lg border border-emerald-900/60 bg-emerald-950/30 p-2.5 text-xs text-emerald-300">
+        <p className="rounded-sm border border-border bg-success-soft p-2.5 text-xs text-success">
           {successMsg}
         </p>
       )}
       {error && (
-        <p className="rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5 text-xs text-rose-300">
+        <p className="rounded-sm border border-border bg-danger-soft p-2.5 text-xs text-danger">
           {error}
         </p>
       )}

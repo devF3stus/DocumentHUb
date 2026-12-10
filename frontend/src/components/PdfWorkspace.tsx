@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
+import { postPdfForm } from "@/features/pdf/api";
 
-type PdfOperation =
+export type PdfOperation =
   | "merge"
   | "split"
   | "extract"
@@ -95,10 +96,12 @@ const OPERATIONS: Record<PdfOperation, OperationConfig> = {
   },
 };
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-export function PdfWorkspace() {
-  const [operation, setOperation] = useState<PdfOperation>("merge");
+export function PdfWorkspace({
+  initialOperation = "merge",
+}: {
+  initialOperation?: PdfOperation;
+} = {}) {
+  const [operation, setOperation] = useState<PdfOperation>(initialOperation);
   const [files, setFiles] = useState<File[]>([]);
   const [pagesInput, setPagesInput] = useState<string>("1");
   const [rangesInput, setRangesInput] = useState<string>("1-2;3-4");
@@ -168,17 +171,11 @@ export function PdfWorkspace() {
         formData.append("password", password);
       }
 
-      const res = await fetch(`${API_URL}${config.endpoint}`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.detail ?? `Processing failed (HTTP ${res.status})`);
-      }
-
-      const blob = await res.blob();
+      const { blob } = await postPdfForm(
+        config.endpoint,
+        formData,
+        config.outputName
+      );
       const downloadUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = downloadUrl;
@@ -197,10 +194,16 @@ export function PdfWorkspace() {
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-950/70 p-5 space-y-4">
+    <section className="rounded-card border border-border bg-surface p-5 space-y-4 shadow-card">
       <div>
-        <h2 className="text-sm font-semibold text-slate-200">Core PDF Engine</h2>
-        <p className="text-xs text-slate-400 mt-0.5">{config.description}</p>
+        <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight text-text">
+          <span
+            aria-hidden="true"
+            className="inline-block h-2.5 w-2.5 rounded-full bg-hub-pdf"
+          />
+          Core PDF Engine
+        </h2>
+        <p className="text-xs text-muted mt-0.5">{config.description}</p>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -209,10 +212,10 @@ export function PdfWorkspace() {
             key={opKey}
             type="button"
             onClick={() => handleOperationChange(opKey)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`rounded-sm px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
               operation === opKey
-                ? "bg-sky-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                ? "bg-primary text-on-primary"
+                : "bg-surface-2 text-text hover:bg-primary-soft"
             }`}
           >
             {OPERATIONS[opKey].label}
@@ -227,18 +230,18 @@ export function PdfWorkspace() {
           multiple={config.multiple}
           onChange={handleFileChange}
           disabled={processing}
-          className="block w-full text-xs text-slate-300 file:mr-4 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-medium file:text-slate-200 hover:file:bg-slate-700"
+          className="block w-full text-xs text-text file:mr-4 file:rounded-sm file:border file:border-border file:bg-surface-2 file:px-3 file:py-2 file:text-xs file:font-medium file:text-text hover:file:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
         />
 
         {operation === "split" && (
-          <label className="block text-xs text-slate-300 space-y-1">
+          <label className="block text-xs text-text space-y-1">
             <span>Split Ranges (semicolon-separated)</span>
             <input
               type="text"
               value={rangesInput}
               onChange={(e) => setRangesInput(e.target.value)}
               placeholder="1-2;3-4"
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
+              className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             />
           </label>
         )}
@@ -247,7 +250,7 @@ export function PdfWorkspace() {
           operation === "delete" ||
           operation === "rearrange" ||
           operation === "rotate") && (
-          <label className="block text-xs text-slate-300 space-y-1">
+          <label className="block text-xs text-text space-y-1">
             <span>
               {operation === "rearrange"
                 ? "New Page Order (e.g. 3,1,2)"
@@ -259,18 +262,18 @@ export function PdfWorkspace() {
               type="text"
               value={pagesInput}
               onChange={(e) => setPagesInput(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
+              className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             />
           </label>
         )}
 
         {operation === "rotate" && (
-          <label className="block text-xs text-slate-300 space-y-1">
+          <label className="block text-xs text-text space-y-1">
             <span>Rotation Angle</span>
             <select
               value={angle}
               onChange={(e) => setAngle(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
+              className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               <option value="90">90°</option>
               <option value="180">180°</option>
@@ -280,12 +283,12 @@ export function PdfWorkspace() {
         )}
 
         {operation === "to-images" && (
-          <label className="block text-xs text-slate-300 space-y-1">
+          <label className="block text-xs text-text space-y-1">
             <span>Image Format</span>
             <select
               value={imageFormat}
               onChange={(e) => setImageFormat(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
+              className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               <option value="png">PNG</option>
               <option value="jpg">JPG</option>
@@ -294,7 +297,7 @@ export function PdfWorkspace() {
         )}
 
         {operation === "protect" && (
-          <label className="block text-xs text-slate-300 space-y-1">
+          <label className="block text-xs text-text space-y-1">
             <span>New Password (min 4 chars)</span>
             <input
               type="password"
@@ -302,13 +305,13 @@ export function PdfWorkspace() {
               onChange={(e) => setNewPassword(e.target.value)}
               required
               minLength={4}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
+              className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             />
           </label>
         )}
 
         {operation !== "merge" && (
-          <label className="block text-xs text-slate-300 space-y-1">
+          <label className="block text-xs text-text space-y-1">
             <span>
               {operation === "unlock"
                 ? "PDF Password"
@@ -319,7 +322,7 @@ export function PdfWorkspace() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required={operation === "unlock"}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
+              className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             />
           </label>
         )}
@@ -327,19 +330,19 @@ export function PdfWorkspace() {
         <button
           type="submit"
           disabled={processing}
-          className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white transition-colors"
+          className="w-full rounded-sm bg-primary hover:bg-primary-hover disabled:opacity-50 px-4 py-2 text-xs font-semibold text-on-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
         >
           {processing ? "Processing..." : `Run ${config.label}`}
         </button>
       </form>
 
       {successMsg && (
-        <p className="rounded-lg border border-emerald-900/60 bg-emerald-950/30 p-2.5 text-xs text-emerald-300">
+        <p className="rounded-sm border border-border bg-success-soft p-2.5 text-xs text-success">
           {successMsg}
         </p>
       )}
       {error && (
-        <p className="rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5 text-xs text-rose-300">
+        <p className="rounded-sm border border-border bg-danger-soft p-2.5 text-xs text-danger">
           {error}
         </p>
       )}
