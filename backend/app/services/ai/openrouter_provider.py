@@ -31,7 +31,6 @@ from app.services.ai.schemas import (
     OrderSuggestionResult,
     SummaryResult,
 )
-from app.services.ai.usage_tracker import usage_tracker
 
 logger = logging.getLogger("documenthub.ai.openrouter")
 
@@ -61,8 +60,6 @@ class OpenRouterProvider(AIProvider):
             raise AIProviderNotConfiguredError(
                 "OPENROUTER_API_KEY is not configured on the server."
             )
-
-        usage_tracker.check_and_increment()
 
         url = f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
         headers = {

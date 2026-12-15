@@ -10,6 +10,7 @@ import { StatusBanner } from "@/components/ui/StatusBanner";
 import { generateDocx } from "@/features/convert/api";
 import { getOutputFilename } from "@/lib/files";
 import type { Tool } from "@/lib/tools";
+import { useUnsavedChangesGuard } from "@/lib/unsavedChanges";
 import { useToolRun } from "@/lib/useToolRun";
 
 export function GenerateDocxTool({ tool }: { tool: Tool }) {
@@ -19,6 +20,9 @@ export function GenerateDocxTool({ tool }: { tool: Tool }) {
   const [confirmClear, setConfirmClear] = useState(false);
 
   const { status, progress, result, error, run, reset } = useToolRun();
+  useUnsavedChangesGuard(
+    (title.trim().length > 0 || text.trim().length > 0) && !result
+  );
   const titleId = useId();
   const titleHelpId = useId();
   const textId = useId();

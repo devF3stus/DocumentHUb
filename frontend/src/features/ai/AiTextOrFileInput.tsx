@@ -18,6 +18,7 @@ import { LanguageSelect } from "@/features/ocr/LanguageSelect";
 import {
   EncryptedPdfError,
   extractDocumentText,
+  needsServerExtraction,
   type TextExtractionSource,
 } from "@/lib/extractText";
 import type { FileAcceptSpec } from "@/lib/files";
@@ -175,9 +176,24 @@ export function AiTextOrFileInput({
   useEffect(() => {
     if (preloadFile && preloadFile !== preloadedRef.current) {
       preloadedRef.current = preloadFile;
+      if (needsServerExtraction(preloadFile)) {
+        const id = requestAnimationFrame(() => {
+          onChange((prev) => ({
+            ...prev,
+            tab: "upload",
+            file: preloadFile,
+            text: "",
+            extracting: false,
+            extractionMeta: null,
+            extractError: null,
+            isEncryptedPdf: false,
+          }));
+        });
+        return () => cancelAnimationFrame(id);
+      }
       void runExtraction(preloadFile);
     }
-  }, [preloadFile, runExtraction]);
+  }, [onChange, preloadFile, runExtraction]);
 
   useEffect(() => {
     return () => {
@@ -200,6 +216,20 @@ export function AiTextOrFileInput({
       onChange((prev) => ({
         ...prev,
         file: null,
+        text: "",
+        extracting: false,
+        extractionMeta: null,
+        extractError: null,
+        isEncryptedPdf: false,
+      }));
+      return;
+    }
+    if (needsServerExtraction(picked)) {
+      abortRef.current?.abort();
+      onChange((prev) => ({
+        ...prev,
+        tab: "upload",
+        file: picked,
         text: "",
         extracting: false,
         extractionMeta: null,
@@ -311,14 +341,38 @@ export function AiTextOrFileInput({
                   </p>
                 )}
 
+                {state.file &&
+                  !state.extracting &&
+                  !state.extractionMeta &&
+                  !state.extractError &&
+                  !state.isEncryptedPdf &&
+                  needsServerExtraction(state.file) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-surface-2 px-3 py-2.5">
+                      <p className="text-xs text-muted">
+                        Ready to read text from this file on the server.
+                      </p>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() =>
+                          state.file && void runExtraction(state.file)
+                        }
+                      >
+                        Read this document
+                      </Button>
+                    </div>
+                  )}
+
                 {state.extractionMeta?.needsOcr &&
                   state.file &&
                   !state.extracting && (
                     <div className="space-y-3 rounded-sm border border-border bg-surface-2 p-3">
-                      <StatusBanner
-                        variant="info"
-                        message="This looks like a scanned PDF. Read it with OCR?"
-                      />
+                      {state.text.length === 0 && (
+                        <StatusBanner
+                          variant="info"
+                          message="This looks like a scanned PDF. Read it with OCR?"
+                        />
+                      )}
                       <div className="flex flex-col sm:flex-row sm:items-end gap-3">
                         <div className="flex-1">
                           <LanguageSelect
@@ -339,6 +393,10 @@ export function AiTextOrFileInput({
                       </div>
                     </div>
                   )}
+
+                <p className="text-xs text-muted">
+                  Larger files and longer documents take more time to read.
+                </p>
 
                 {state.extractionMeta?.confidence !== undefined &&
                   state.extractionMeta.confidence < 70 && (

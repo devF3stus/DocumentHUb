@@ -6,16 +6,36 @@ import { FromToBadges } from "@/components/shared/FromToBadges";
 import { ResultPanel } from "@/components/shared/ResultPanel";
 import { TextPreview } from "@/components/shared/TextPreview";
 import { ToolPage } from "@/components/shared/ToolPage";
-import { HelperText, Input, Label } from "@/components/ui/FormFields";
+import {
+  HelperText,
+  Input,
+  Label,
+  Textarea,
+} from "@/components/ui/FormFields";
 import { StatusBanner } from "@/components/ui/StatusBanner";
+import { Tabs } from "@/components/ui/Tabs";
 import { txtToDocx } from "@/features/convert/api";
 import { getOutputFilename } from "@/lib/files";
 import type { Tool } from "@/lib/tools";
 import { usePendingToolFiles } from "@/lib/usePendingToolFiles";
 import { useToolRun } from "@/lib/useToolRun";
 
+function makePastedTxtFile(text: string, title?: string): File {
+  const stem = title
+    ?.trim()
+    .replace(/[\\/:*?"<>|]/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60);
+  const name = stem ? `${stem}.txt` : "pasted-text.txt";
+  return new File([text], name, { type: "text/plain;charset=utf-8" });
+}
+
 export function TxtToDocxTool({ tool }: { tool: Tool }) {
+  const [mode, setMode] = useState<"upload" | "paste">("upload");
   const [files, setFiles] = useState<File[]>([]);
+  const [pastedText, setPastedText] = useState("");
   const [title, setTitle] = useState("");
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [encodingWarn, setEncodingWarn] = useState(false);
@@ -23,9 +43,11 @@ export function TxtToDocxTool({ tool }: { tool: Tool }) {
   const { status, progress, result, error, run, reset } = useToolRun();
   const titleId = useId();
   const titleHelpId = useId();
+  const pasteId = useId();
 
   const handlePending = useCallback((loaded: File[]) => {
     setFiles(loaded);
+    setMode("upload");
   }, []);
   usePendingToolFiles(tool, handlePending);
 
@@ -63,6 +85,15 @@ export function TxtToDocxTool({ tool }: { tool: Tool }) {
     };
   }, [file]);
 
+  const activeFile =
+    mode === "upload"
+      ? file
+      : pastedText.trim()
+      ? makePastedTxtFile(pastedText, title)
+      : null;
+
+  const canRun = Boolean(activeFile);
+
   return (
     <ToolPage
       tool={tool}
@@ -72,28 +103,71 @@ export function TxtToDocxTool({ tool }: { tool: Tool }) {
       dropzone={
         <div className="space-y-3">
           <FromToBadges from="TXT" to="DOCX" />
-          <FileDropzone
-            label="Plain text file (.txt)"
-            value={files}
+          <Tabs
+            activeId={mode}
             onChange={(next) => {
-              setFiles(next);
+              setMode(next as "upload" | "paste");
               reset();
             }}
-            accept={tool.accepts}
+            ariaLabel="Text input mode"
+            items={[
+              {
+                id: "upload",
+                label: "Upload file",
+                content: (
+                  <FileDropzone
+                    label="Plain text file (.txt)"
+                    value={files}
+                    onChange={(next) => {
+                      setFiles(next);
+                      reset();
+                    }}
+                    accept={tool.accepts}
+                  />
+                ),
+              },
+              {
+                id: "paste",
+                label: "Paste text",
+                content: (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor={pasteId}>Text to convert</Label>
+                      <span className="text-xs text-muted">
+                        {pastedText.length.toLocaleString()} chars
+                      </span>
+                    </div>
+                    <Textarea
+                      id={pasteId}
+                      rows={8}
+                      value={pastedText}
+                      onChange={(e) => {
+                        setPastedText(e.target.value);
+                        reset();
+                      }}
+                      placeholder="Paste your plain text here..."
+                    />
+                  </div>
+                ),
+              },
+            ]}
           />
         </div>
       }
       options={
-        file ? (
+        canRun ? (
           <div className="space-y-4">
-            {encodingWarn && (
+            {mode === "upload" && encodingWarn && (
               <StatusBanner
                 variant="warning"
                 message="Some characters look garbled because this file may not be UTF-8 encoded."
               />
             )}
-            {previewText !== null && (
-              <TextPreview text={previewText} label="File preview (first lines)" />
+            {mode === "upload" && previewText !== null && (
+              <TextPreview
+                text={previewText}
+                label="File preview (first lines)"
+              />
             )}
             <div className="space-y-1.5">
               <Label htmlFor={titleId}>Document title (optional)</Label>
@@ -115,12 +189,16 @@ export function TxtToDocxTool({ tool }: { tool: Tool }) {
         ) : undefined
       }
       primaryAction={{
-        label: file ? "Convert to Word" : "Select a TXT file first",
-        disabled: !file,
+        label: canRun
+          ? "Convert to Word"
+          : mode === "upload"
+          ? "Select a TXT file first"
+          : "Paste some text first",
+        disabled: !canRun,
         onClick: () => {
-          if (!file) return;
+          if (!activeFile) return;
           void run(({ signal }) =>
-            txtToDocx(file, title || undefined, signal)
+            txtToDocx(activeFile, title || undefined, signal)
           );
         },
       }}
@@ -128,10 +206,16 @@ export function TxtToDocxTool({ tool }: { tool: Tool }) {
         result ? (
           <ResultPanel
             title="Your Word document is ready"
-            filename={getOutputFilename(files, tool, result.filename, "docx")}
+            filename={getOutputFilename(
+              activeFile ? [activeFile] : [],
+              tool,
+              result.filename,
+              "docx"
+            )}
             blob={result.blob}
             onStartOver={() => {
               setFiles([]);
+              setPastedText("");
               setTitle("");
               reset();
             }}

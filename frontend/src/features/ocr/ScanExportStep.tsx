@@ -6,9 +6,12 @@ import {
   FileText,
   FileType,
   ScanLine,
+  Sparkles,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { FileActionsSheet } from "@/components/shared/FileActionsSheet";
 import { ResultPanel } from "@/components/shared/ResultPanel";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/FormFields";
 import { ProgressBar } from "@/components/ui/ProgressBar";
@@ -20,6 +23,7 @@ import {
   isImagePdfCompatible,
 } from "@/features/ocr/imageUtils";
 import { getOutputFilename } from "@/lib/files";
+import { useAiStatus } from "@/lib/hooks/useAiStatus";
 import { useToolRun, type BlobToolResult } from "@/lib/useToolRun";
 
 export type ScanExportFormat =
@@ -56,6 +60,7 @@ export interface ScanExportStepProps {
   preprocess: boolean;
   onBack: () => void;
   onScanAnother: () => void;
+  onExportSuccess?: () => void;
 }
 
 export function ScanExportStep({
@@ -66,6 +71,7 @@ export function ScanExportStep({
   preprocess,
   onBack,
   onScanAnother,
+  onExportSuccess,
 }: ScanExportStepProps) {
   const [format, setFormat] = useState<ScanExportFormat>(() => {
     if (typeof window !== "undefined") {
@@ -83,13 +89,26 @@ export function ScanExportStep({
   const [docTitle, setDocTitle] = useState(() =>
     deriveDefaultTitle(combinedText)
   );
+  const [aiSheetOpen, setAiSheetOpen] = useState(false);
+  const [aiTextFile, setAiTextFile] = useState<File | null>(null);
+  const aiStatus = useAiStatus();
   const exportRun = useToolRun<BlobToolResult>();
+
+  const canAskAi =
+    aiStatus.available && !aiStatus.quotaExhausted && combinedText.trim().length > 0;
+  const isMockAi = aiStatus.provider.toLowerCase() === "mock";
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(EXPORT_FORMAT_STORAGE_KEY, format);
     }
   }, [format]);
+
+  useEffect(() => {
+    if (exportRun.result) {
+      onExportSuccess?.();
+    }
+  }, [exportRun.result, onExportSuccess]);
 
   const allImagesPdfCompatible =
     isSinglePdf || sourceFiles.every(isImagePdfCompatible);
@@ -298,7 +317,7 @@ export function ScanExportStep({
         <Button variant="secondary" onClick={onBack}>
           Back to review
         </Button>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" onClick={onScanAnother}>
             Scan another document
           </Button>
@@ -317,6 +336,52 @@ export function ScanExportStep({
           </Button>
         </div>
       </div>
+
+      {canAskAi && (
+        <div className="rounded-card border border-border bg-surface p-4 shadow-card flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-bold text-text">
+                Ask AI about this text
+              </p>
+              {isMockAi && <Badge variant="warning">Demo</Badge>}
+            </div>
+            <p className="text-xs text-muted">
+              Your text is sent to the AI provider only after you press the
+              button on the next page.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Sparkles className="h-4 w-4" />}
+            onClick={() => {
+              const txtName = getOutputFilename(
+                [nameBaseFile],
+                { id: "ocr-export" },
+                "scan.txt",
+                "txt"
+              );
+              setAiTextFile(
+                new File([combinedText], txtName, {
+                  type: "text/plain;charset=utf-8",
+                })
+              );
+              setAiSheetOpen(true);
+            }}
+          >
+            Ask AI about this text
+          </Button>
+        </div>
+      )}
+
+      <FileActionsSheet
+        open={aiSheetOpen}
+        file={aiTextFile}
+        onlyHubs={["ai"]}
+        title="Ask AI about this text"
+        onClose={() => setAiSheetOpen(false)}
+      />
     </div>
   );
 }

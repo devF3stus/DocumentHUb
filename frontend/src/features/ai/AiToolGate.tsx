@@ -38,10 +38,38 @@ export function AiToolGate({
     );
   }
 
+  if (aiStatus.globalExhausted) {
+    const baseMsg =
+      "AI is very busy today and has reached its daily limit. Please try again tomorrow.";
+    const message = alternativeHint ? `${baseMsg} ${alternativeHint}` : baseMsg;
+
+    return (
+      <div className="mx-auto w-full max-w-[760px]">
+        <EmptyState
+          icon={<Sparkles className="h-6 w-6" />}
+          title="Daily AI limit reached"
+          message={message}
+          actions={[
+            { label: "Settings › AI", href: "/settings", variant: "primary" },
+            ...(alternativeHref && alternativeLabel
+              ? [
+                  {
+                    label: alternativeLabel,
+                    href: alternativeHref,
+                    variant: "secondary" as const,
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </div>
+    );
+  }
+
   if (aiStatus.quotaExhausted) {
-    const message = alternativeHint
-      ? `You've used today's AI requests. They reset tomorrow. ${alternativeHint}`
-      : "You've used today's AI requests. They reset tomorrow.";
+    const baseMsg =
+      "You've used today's AI requests. They reset at midnight (EAT).";
+    const message = alternativeHint ? `${baseMsg} ${alternativeHint}` : baseMsg;
 
     return (
       <div className="mx-auto w-full max-w-[760px]">

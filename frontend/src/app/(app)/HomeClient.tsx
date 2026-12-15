@@ -1,6 +1,6 @@
 "use client";
 
-import { FileUp, FolderOpen, Search, X } from "lucide-react";
+import { FileText, FileUp, FolderOpen, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,35 +10,71 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type DragEvent,
   type KeyboardEvent,
 } from "react";
+import { DocumentCard } from "@/components/shared/DocumentCard";
+import { FileActionsSheet } from "@/components/shared/FileActionsSheet";
 import { HubTile } from "@/components/shared/HubTile";
 import { SectionHeader } from "@/components/shared/SectionHeader";
-import { ToolCard } from "@/components/shared/ToolCard";
 import { HUB_TINT_CLASSES, ToolIcon } from "@/components/shared/ToolIcon";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/Feedback";
 import { Select } from "@/components/ui/FormFields";
-import { IconButton } from "@/components/ui/IconButton";
+import { StatusBanner } from "@/components/ui/StatusBanner";
+import { useRecent, type RecentDoc } from "@/features/recent/RecentProvider";
+import {
+  WORKFLOW_JOB_STORAGE_KEY,
+  WORKFLOW_TTL_MS,
+} from "@/features/workflows/api";
 import { fileTypeLabel, formatBytes } from "@/lib/files";
 import { useAiStatus } from "@/lib/hooks/useAiStatus";
-import { usePendingFiles } from "@/lib/pendingFiles";
 import {
   HUBS,
   TOOLS,
   getHub,
-  getToolsForFile,
   searchTools,
+  type Tool,
 } from "@/lib/tools";
 
 const ALL_ACCEPT = Array.from(
   new Set(TOOLS.flatMap((t) => [...t.accepts.extensions, ...t.accepts.mimeTypes]))
 ).join(",");
 
+type SearchEntry =
+  | { kind: "tool"; id: string; tool: Tool }
+  | { kind: "doc"; id: string; doc: RecentDoc };
+
+function hasActiveWorkflowJob(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.sessionStorage.getItem(WORKFLOW_JOB_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { jobId?: string; startedAt?: number };
+    if (typeof parsed.jobId !== "string" || typeof parsed.startedAt !== "number") {
+      return false;
+    }
+    return Date.now() - parsed.startedAt < WORKFLOW_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
 export function HomeClient() {
   const router = useRouter();
   const aiStatus = useAiStatus();
-  const { setPendingFiles } = usePendingFiles();
+  const { recents, addImports } = useRecent();
+
+  // Workflow in-progress banner
+  const [hasWorkflowJob, setHasWorkflowJob] = useState(false);
+  const [jobBannerDismissed, setJobBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      setHasWorkflowJob(hasActiveWorkflowJob());
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   // Search combobox state
   const [query, setQuery] = useState("");
@@ -47,24 +83,71 @@ export function HomeClient() {
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
 
-  // Import File sheet state
+  // Shared FileActionsSheet state
   const importInputRef = useRef<HTMLInputElement>(null);
   const importTileRef = useRef<HTMLButtonElement>(null);
-  const sheetCloseRef = useRef<HTMLButtonElement>(null);
-  const [importedFiles, setImportedFiles] = useState<File[]>([]);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetState, setSheetState] = useState<{
+    open: boolean;
+    file?: File | null;
+    extraFiles?: File[];
+    recentDoc?: RecentDoc | null;
+  }>({ open: false });
 
-  // Recent docs sort (Phase 9 will populate real items)
+  // Desktop drag-and-drop overlay state
+  const [draggingOver, setDraggingOver] = useState(false);
+  const dragDepthRef = useRef(0);
+
+  // Recent docs sort
   const [sortBy, setSortBy] = useState("newest");
 
-  const results = useMemo(() => searchTools(query).slice(0, 8), [query]);
+  const toolResults = useMemo(() => searchTools(query).slice(0, 8), [query]);
+  const docResults = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return recents
+      .filter((d) => d.name.toLowerCase().includes(q))
+      .slice(0, 3);
+  }, [query, recents]);
+
+  const flatSearchItems: SearchEntry[] = useMemo(
+    () => [
+      ...toolResults.map((tool) => ({
+        kind: "tool" as const,
+        id: `tool-${tool.id}`,
+        tool,
+      })),
+      ...docResults.map((doc) => ({
+        kind: "doc" as const,
+        id: `doc-${doc.id}`,
+        doc,
+      })),
+    ],
+    [docResults, toolResults]
+  );
+
   const hasQuery = query.trim().length > 0;
   const aiUnavailable =
     !aiStatus.loading && (!aiStatus.available || aiStatus.quotaExhausted);
 
+  const sortedRecents = useMemo(() => {
+    const copy = [...recents];
+    if (sortBy === "oldest") {
+      return copy.sort((a, b) => a.createdAt - b.createdAt);
+    }
+    if (sortBy === "name") {
+      return copy.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return copy.sort((a, b) => b.createdAt - a.createdAt);
+  }, [recents, sortBy]);
+
+  const topRecents = sortedRecents.slice(0, 5);
+
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
         setSearchOpen(false);
       }
     };
@@ -72,38 +155,54 @@ export function HomeClient() {
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
 
-  useEffect(() => {
-    if (!sheetOpen) return;
-    const id = requestAnimationFrame(() => sheetCloseRef.current?.focus());
-    const handleKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSheetOpen(false);
-        importTileRef.current?.focus();
-      }
-    };
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      cancelAnimationFrame(id);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, [sheetOpen]);
+  const openPickedFilesSheet = (picked: File[]) => {
+    if (picked.length === 0) return;
+    addImports(picked);
+    setSheetState({
+      open: true,
+      file: picked[0],
+      extraFiles: picked,
+      recentDoc: null,
+    });
+  };
+
+  const handleSelectSearchEntry = (entry: SearchEntry) => {
+    setSearchOpen(false);
+    if (entry.kind === "tool") {
+      router.push(entry.tool.route);
+    } else {
+      setSheetState({
+        open: true,
+        file: null,
+        extraFiles: undefined,
+        recentDoc: entry.doc,
+      });
+    }
+  };
 
   const handleSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (!hasQuery) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setSearchOpen(true);
-      setActiveIndex((prev) => (results.length === 0 ? -1 : (prev + 1) % results.length));
+      setActiveIndex((prev) =>
+        flatSearchItems.length === 0 ? -1 : (prev + 1) % flatSearchItems.length
+      );
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSearchOpen(true);
       setActiveIndex((prev) =>
-        results.length === 0 ? -1 : (prev - 1 + results.length) % results.length
+        flatSearchItems.length === 0
+          ? -1
+          : (prev - 1 + flatSearchItems.length) % flatSearchItems.length
       );
-    } else if (e.key === "Enter" && activeIndex >= 0 && results[activeIndex]) {
+    } else if (
+      e.key === "Enter" &&
+      activeIndex >= 0 &&
+      flatSearchItems[activeIndex]
+    ) {
       e.preventDefault();
-      setSearchOpen(false);
-      router.push(results[activeIndex].route);
+      handleSelectSearchEntry(flatSearchItems[activeIndex]);
     } else if (e.key === "Escape") {
       setSearchOpen(false);
       setActiveIndex(-1);
@@ -113,20 +212,76 @@ export function HomeClient() {
   const handleImportChange = (e: ChangeEvent<HTMLInputElement>) => {
     const picked = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
-    if (picked.length === 0) return;
-    setImportedFiles(picked);
-    setPendingFiles(picked);
-    setSheetOpen(true);
+    openPickedFilesSheet(picked);
   };
 
-  const primaryImported = importedFiles[0];
-  const matchedGroups = useMemo(
-    () => (primaryImported ? getToolsForFile(primaryImported) : []),
-    [primaryImported]
-  );
+  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setDraggingOver(true);
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setDraggingOver(false);
+    }
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setDraggingOver(false);
+    const dropped = Array.from(e.dataTransfer.files ?? []);
+    openPickedFilesSheet(dropped);
+  };
 
   return (
-    <div className="space-y-8">
+    <div
+      className="relative space-y-8"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* Desktop drag-and-drop overlay */}
+      {draggingOver && (
+        <div className="hidden lg:flex fixed inset-0 z-40 items-center justify-center bg-primary-soft/85 backdrop-blur-xs pointer-events-none">
+          <div className="rounded-xl border-2 border-dashed border-primary bg-surface px-8 py-6 text-center shadow-float space-y-2">
+            <FileUp className="mx-auto h-8 w-8 text-primary" />
+            <p className="text-base font-bold text-text">
+              Drop to choose what to do
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Active Smart Workflow job banner */}
+      {hasWorkflowJob && !jobBannerDismissed && (
+        <StatusBanner
+          variant="info"
+          title="You have a combined PDF in progress"
+          message="Your job is kept for about 15 minutes."
+          onDismiss={() => setJobBannerDismissed(true)}
+          extra={
+            <Link
+              href="/workflows"
+              className="inline-block text-xs font-semibold text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            >
+              Open
+            </Link>
+          }
+        />
+      )}
+
       {/* 1. Search Bar (Combobox) */}
       <div ref={searchBoxRef} className="relative">
         <div className="relative flex items-center">
@@ -137,12 +292,12 @@ export function HomeClient() {
           <input
             type="text"
             role="combobox"
-            aria-label="Search tools"
+            aria-label="Search tools and recent documents"
             aria-expanded={searchOpen && hasQuery}
             aria-controls={listboxId}
             aria-activedescendant={
-              activeIndex >= 0 && results[activeIndex]
-                ? `search-option-${results[activeIndex].id}`
+              activeIndex >= 0 && flatSearchItems[activeIndex]
+                ? `search-option-${flatSearchItems[activeIndex].id}`
                 : undefined
             }
             value={query}
@@ -155,7 +310,7 @@ export function HomeClient() {
               if (hasQuery) setSearchOpen(true);
             }}
             onKeyDown={handleSearchKeyDown}
-            placeholder="Search tools, e.g. compress, merge, scan…"
+            placeholder="Search tools or recent documents…"
             className="min-h-12 w-full rounded-xl border border-border bg-surface pl-11 pr-4 text-sm text-text placeholder:text-muted shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           />
         </div>
@@ -164,49 +319,118 @@ export function HomeClient() {
           <div
             id={listboxId}
             role="listbox"
-            className="absolute inset-x-0 z-30 mt-2 max-h-80 overflow-y-auto rounded-md border border-border bg-surface p-1.5 shadow-float"
+            className="absolute inset-x-0 z-30 mt-2 max-h-96 overflow-y-auto rounded-md border border-border bg-surface p-1.5 shadow-float space-y-2"
           >
-            {results.length > 0 ? (
-              results.map((tool, idx) => {
-                const hub = getHub(tool.hub);
-                const tint = HUB_TINT_CLASSES[tool.hub];
-                const isSelected = idx === activeIndex;
-                return (
-                  <Link
-                    key={tool.id}
-                    id={`search-option-${tool.id}`}
-                    role="option"
-                    aria-selected={isSelected}
-                    href={tool.route}
-                    onClick={() => setSearchOpen(false)}
-                    className={`flex min-h-11 items-center justify-between gap-3 rounded-sm px-3 py-2 text-sm transition-colors ${
-                      isSelected
-                        ? "bg-primary-soft text-primary"
-                        : "text-text hover:bg-surface-2"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-sm ${tint.soft} ${tint.text}`}
-                      >
-                        <ToolIcon name={tool.icon} className="h-4 w-4" />
-                      </span>
-                      <span className="font-semibold truncate">{tool.name}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {tool.requiresAi && aiUnavailable && (
-                        <Badge variant="warning">Unavailable</Badge>
-                      )}
-                      {hub && (
-                        <span className="text-xs text-muted">{hub.name}</span>
-                      )}
-                    </div>
-                  </Link>
-                );
-              })
+            {flatSearchItems.length > 0 ? (
+              <>
+                {toolResults.length > 0 && (
+                  <div role="group" aria-labelledby="search-group-tools">
+                    <p
+                      id="search-group-tools"
+                      className="px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-muted"
+                    >
+                      Tools
+                    </p>
+                    {toolResults.map((tool, idx) => {
+                      const hub = getHub(tool.hub);
+                      const tint = HUB_TINT_CLASSES[tool.hub];
+                      const isSelected = idx === activeIndex;
+                      return (
+                        <Link
+                          key={tool.id}
+                          id={`search-option-tool-${tool.id}`}
+                          role="option"
+                          aria-selected={isSelected}
+                          href={tool.route}
+                          onClick={() => setSearchOpen(false)}
+                          className={`flex min-h-11 items-center justify-between gap-3 rounded-sm px-3 py-2 text-sm transition-colors ${
+                            isSelected
+                              ? "bg-primary-soft text-primary"
+                              : "text-text hover:bg-surface-2"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-sm ${tint.soft} ${tint.text}`}
+                            >
+                              <ToolIcon name={tool.icon} className="h-4 w-4" />
+                            </span>
+                            <span className="font-semibold truncate">
+                              {tool.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {tool.requiresAi && aiUnavailable && (
+                              <Badge variant="warning">Unavailable</Badge>
+                            )}
+                            {hub && (
+                              <span className="text-xs text-muted">
+                                {hub.name}
+                              </span>
+                            )}
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {docResults.length > 0 && (
+                  <div role="group" aria-labelledby="search-group-docs">
+                    <p
+                      id="search-group-docs"
+                      className="px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-muted"
+                    >
+                      Recent documents
+                    </p>
+                    {docResults.map((doc, docIdx) => {
+                      const flatIdx = toolResults.length + docIdx;
+                      const isSelected = flatIdx === activeIndex;
+                      return (
+                        <button
+                          key={doc.id}
+                          type="button"
+                          id={`search-option-doc-${doc.id}`}
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() =>
+                            handleSelectSearchEntry({
+                              kind: "doc",
+                              id: `doc-${doc.id}`,
+                              doc,
+                            })
+                          }
+                          className={`flex w-full min-h-11 items-center justify-between gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors ${
+                            isSelected
+                              ? "bg-primary-soft text-primary"
+                              : "text-text hover:bg-surface-2"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-surface-2 text-muted">
+                              <FileText className="h-4 w-4" />
+                            </span>
+                            <span className="font-semibold truncate">
+                              {doc.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Badge variant="neutral">
+                              {fileTypeLabel(doc.name, doc.mime)}
+                            </Badge>
+                            <span className="text-xs text-muted">
+                              {formatBytes(doc.size)}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             ) : (
               <div className="p-3 text-xs text-muted flex flex-wrap items-center justify-between gap-2">
-                <span>No tools match &ldquo;{query.trim()}&rdquo;.</span>
+                <span>No tools or documents match &ldquo;{query.trim()}&rdquo;.</span>
                 <Link
                   href="/tools"
                   onClick={() => setSearchOpen(false)}
@@ -294,107 +518,85 @@ export function HomeClient() {
       <section className="space-y-3">
         <SectionHeader
           title="Recent Documents"
-          count={0}
+          count={recents.length}
           action={
-            <Select
-              aria-label="Sort recent documents"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="w-auto min-h-9 py-1 text-xs"
-            >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-              <option value="name">Name</option>
-            </Select>
+            <div className="flex items-center gap-2">
+              {recents.length > 5 && (
+                <Link
+                  href="/folders"
+                  className="text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm px-1"
+                >
+                  See all
+                </Link>
+              )}
+              <Select
+                aria-label="Sort recent documents"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="w-auto min-h-9 py-1 text-xs"
+              >
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="name">Name</option>
+              </Select>
+            </div>
           }
         />
 
-        <EmptyState
-          icon={<FolderOpen className="h-6 w-6" />}
-          title="No documents yet"
-          message="Files you process will show up here."
-          actions={[
-            { label: "Scan", href: "/ocr/scan", variant: "primary" },
-            {
-              label: "Import File",
-              onClick: () => importInputRef.current?.click(),
-              variant: "secondary",
-            },
-          ]}
-        />
+        {topRecents.length > 0 ? (
+          <div className="space-y-2.5">
+            {topRecents.map((doc) => (
+              <DocumentCard
+                key={doc.id}
+                doc={doc}
+                onUseInTool={(pickedDoc) =>
+                  setSheetState({
+                    open: true,
+                    file: null,
+                    extraFiles: undefined,
+                    recentDoc: pickedDoc,
+                  })
+                }
+              />
+            ))}
+            <p className="text-xs text-muted pt-1">
+              Using a shared computer?{" "}
+              <Link
+                href="/settings#recent-documents"
+                className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+              >
+                Turn this off in Settings
+              </Link>
+              .
+            </p>
+          </div>
+        ) : (
+          <EmptyState
+            icon={<FolderOpen className="h-6 w-6" />}
+            title="No documents yet"
+            message="Files you process will show up here."
+            actions={[
+              { label: "Scan", href: "/ocr/scan", variant: "primary" },
+              {
+                label: "Import File",
+                onClick: () => importInputRef.current?.click(),
+                variant: "secondary",
+              },
+            ]}
+          />
+        )}
       </section>
 
-      {/* Import File Sheet / Dialog */}
-      {sheetOpen && primaryImported && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="import-sheet-title"
-          className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-text/40 p-0 sm:p-4"
-        >
-          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-t-xl sm:rounded-xl border border-border bg-surface p-5 shadow-float space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2">
-                  <Badge variant="neutral">
-                    {fileTypeLabel(primaryImported.name, primaryImported.type)}
-                  </Badge>
-                  <span className="text-xs text-muted">
-                    {formatBytes(primaryImported.size)}
-                    {importedFiles.length > 1
-                      ? ` (+${importedFiles.length - 1} more)`
-                      : ""}
-                  </span>
-                </div>
-                <h2
-                  id="import-sheet-title"
-                  title={primaryImported.name}
-                  className="text-base font-bold tracking-tight text-text truncate"
-                >
-                  {primaryImported.name}
-                </h2>
-              </div>
-              <IconButton
-                ref={sheetCloseRef}
-                aria-label="Close file actions"
-                onClick={() => {
-                  setSheetOpen(false);
-                  importTileRef.current?.focus();
-                }}
-              >
-                <X className="h-4 w-4" />
-              </IconButton>
-            </div>
-
-            {matchedGroups.length > 0 ? (
-              <div className="space-y-4">
-                {matchedGroups.map((group) => (
-                  <div key={group.hub.id} className="space-y-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-muted">
-                      {group.hub.name}
-                    </p>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {group.tools.map((tool) => (
-                        <ToolCard
-                          key={tool.id}
-                          tool={tool}
-                          compact
-                          unavailable={Boolean(tool.requiresAi && aiUnavailable)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="rounded-sm border border-border bg-surface-2 p-3 text-xs text-muted">
-                No tools match this file type yet. Supported types: PDF, DOCX,
-                PNG, JPG, TIFF, and TXT.
-              </p>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Shared FileActionsSheet */}
+      <FileActionsSheet
+        open={sheetState.open}
+        file={sheetState.file}
+        extraFiles={sheetState.extraFiles}
+        recentDoc={sheetState.recentDoc}
+        title="What do you want to do with this file?"
+        onClose={() => setSheetState({ open: false })}
+        onReturnFocus={() => importTileRef.current?.focus()}
+      />
     </div>
   );
 }

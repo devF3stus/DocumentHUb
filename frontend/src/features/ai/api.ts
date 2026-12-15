@@ -1,3 +1,7 @@
+import {
+  getAiIdentityHeaders,
+  persistGuestTokenFromResponse,
+} from "@/features/ai/aiHeaders";
 import { refreshAiStatus } from "@/lib/hooks/useAiStatus";
 import { ApiError } from "@/lib/useToolRun";
 
@@ -58,17 +62,15 @@ export interface OrderSuggestionResult {
 }
 
 function formatAiErrorDetail(status: number, rawDetail: string): string {
+  if (status === 429 || status === 503) {
+    if (rawDetail) return rawDetail;
+    return status === 429
+      ? "Too many AI requests right now. Please wait a moment and try again."
+      : "AI isn't available right now.";
+  }
   const normalized = rawDetail.toLowerCase();
   if (normalized.includes("timed out") || normalized.includes("timeout")) {
     return "This took too long. Try a shorter document.";
-  }
-  if (status === 429) {
-    return "Too many AI requests right now. Please wait a moment and try again.";
-  }
-  if (status === 503) {
-    return rawDetail
-      ? `AI isn't available right now. ${rawDetail}`
-      : "AI isn't available right now.";
   }
   return rawDetail || `AI request failed (HTTP ${status})`;
 }
@@ -79,12 +81,17 @@ export async function postAiJson<TResponse>(
   signal?: AbortSignal
 ): Promise<TResponse> {
   try {
+    const identityHeaders = await getAiIdentityHeaders();
     const res = await fetch(`${API_URL}${endpoint}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...identityHeaders,
+      },
       body: JSON.stringify(payload),
       signal,
     });
+    persistGuestTokenFromResponse(res);
 
     const body = (await res.json().catch(() => ({}))) as { detail?: string };
     if (!res.ok) {

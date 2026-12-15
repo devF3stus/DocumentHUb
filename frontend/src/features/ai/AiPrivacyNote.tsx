@@ -4,12 +4,28 @@ import { ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { useAiStatus } from "@/lib/hooks/useAiStatus";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
+
+function getResetTzLabel(timezone?: string): string {
+  if (!timezone || timezone === "Africa/Nairobi") return "EAT";
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      timeZoneName: "short",
+    }).formatToParts(new Date());
+    return parts.find((p) => p.type === "timeZoneName")?.value ?? timezone;
+  } catch {
+    return timezone;
+  }
+}
 
 export function AiPrivacyNote() {
   const { provider, privacyDisclosure, usage } = useAiStatus();
   const providerLabel = provider ? provider : "the AI provider";
   const isMock = provider.toLowerCase() === "mock";
   const lowQuota = usage !== null && usage.remaining_today <= 5;
+  const tzLabel = getResetTzLabel(usage?.timezone);
+  const signInAvailable = Boolean(getSupabaseBrowserClient());
 
   return (
     <div className="rounded-sm border border-border bg-surface-2 p-3 space-y-2">
@@ -35,11 +51,21 @@ export function AiPrivacyNote() {
                   : "bg-surface text-muted border border-border"
               }`}
             >
-              {usage.remaining_today} of {usage.daily_limit} AI requests left today on this server
+              {usage.remaining_today} of {usage.daily_limit} AI requests left
+              today
             </span>
           )}
         </div>
       </div>
+
+      {usage !== null && (
+        <p className="text-xs text-muted">
+          Resets at midnight ({tzLabel}).
+          {usage.scope === "guest" && signInAvailable
+            ? " Sign in for more requests."
+            : ""}
+        </p>
+      )}
 
       {isMock && (
         <p className="text-xs text-warning leading-relaxed">

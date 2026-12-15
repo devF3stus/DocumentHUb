@@ -22,7 +22,21 @@ export interface ExtractTextResult {
   pageCount?: number;
   confidence?: number;
   needsOcr?: boolean;
+  scannedPages?: number[];
   warnings: string[];
+}
+
+export function needsServerExtraction(file: File): boolean {
+  const ext = getExtension(file.name);
+  if (ext === ".txt" || file.type === "text/plain") return false;
+  if (ext === ".pdf" || file.type === "application/pdf") return false;
+  return true;
+}
+
+function formatPageList(pages: number[]): string {
+  if (pages.length === 1) return `Page ${pages[0]}`;
+  if (pages.length === 2) return `Pages ${pages[0]} and ${pages[1]}`;
+  return `Pages ${pages.slice(0, -1).join(", ")}, and ${pages[pages.length - 1]}`;
 }
 
 export class EncryptedPdfError extends Error {
@@ -121,6 +135,7 @@ export async function extractDocumentText(
       checkAbort(signal);
 
       const pageTexts: string[] = [];
+      const scannedPages: number[] = [];
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {
         checkAbort(signal);
         const page = await pdf.getPage(pageNum);
@@ -130,20 +145,33 @@ export async function extractDocumentText(
           .join(" ")
           .replace(/\s+/g, " ")
           .trim();
+        if (pageText.length < SCANNED_CHARS_PER_PAGE_THRESHOLD) {
+          scannedPages.push(pageNum);
+        }
         if (pageText) {
           pageTexts.push(pageText);
         }
       }
 
       const combined = pageTexts.join("\n\n");
-      const avgCharsPerPage = combined.length / Math.max(pdf.numPages, 1);
+      const allScanned = scannedPages.length === pdf.numPages;
+      const someScanned =
+        scannedPages.length > 0 && scannedPages.length < pdf.numPages;
+      const warnings = someScanned
+        ? [
+            `${formatPageList(
+              scannedPages
+            )} look scanned, so their text is missing. Read the whole document with OCR for complete text.`,
+          ]
+        : [];
 
       return {
-        text: combined,
+        text: allScanned ? "" : combined,
         source: "local-pdf",
         pageCount: pdf.numPages,
-        needsOcr: avgCharsPerPage < SCANNED_CHARS_PER_PAGE_THRESHOLD,
-        warnings: [],
+        needsOcr: scannedPages.length > 0,
+        scannedPages,
+        warnings,
       };
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {

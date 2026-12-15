@@ -1,13 +1,14 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { UploadValidator } from "@/components/shared/UploadValidator";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { StatusBanner } from "@/components/ui/StatusBanner";
+import { Toggle } from "@/components/ui/Toggle";
+import { useRecent } from "@/features/recent/RecentProvider";
 import { useAiStatus } from "@/lib/hooks/useAiStatus";
 import { useBackendHealth } from "@/lib/hooks/useBackendHealth";
 import { useSession } from "@/lib/hooks/useSession";
@@ -21,6 +22,8 @@ const THEME_OPTIONS = [
 export function SettingsClient() {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
+  const [confirmClearRecent, setConfirmClearRecent] = useState(false);
+  const recent = useRecent();
   const session = useSession();
   const aiStatus = useAiStatus();
   const { status, details, error, apiUrl, recheck } = useBackendHealth();
@@ -53,6 +56,72 @@ export function SettingsClient() {
             </Chip>
           ))}
         </div>
+      </section>
+
+      {/* Recent documents */}
+      <section
+        id="recent-documents"
+        className="rounded-card border border-border bg-surface p-5 space-y-4 shadow-card"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold tracking-tight text-text">
+            Recent documents
+          </h2>
+          <Badge variant="neutral">
+            {recent.recents.length}{" "}
+            {recent.recents.length === 1 ? "item" : "items"}
+          </Badge>
+        </div>
+
+        <div className="space-y-1.5">
+          <Toggle
+            checked={recent.enabled}
+            onChange={(next) => recent.setEnabled(next)}
+            label="Remember my recent documents list on this device"
+          />
+          <p className="text-xs text-muted">
+            Only file names, types, and sizes are remembered. The files
+            themselves are never saved on your device.
+          </p>
+        </div>
+
+        {!confirmClearRecent ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={recent.recents.length === 0}
+            onClick={() => setConfirmClearRecent(true)}
+          >
+            Clear recent documents
+          </Button>
+        ) : (
+          <StatusBanner
+            variant="warning"
+            title="Clear your recent documents list?"
+            message="This removes all recent items and in-memory files from this device."
+            extra={
+              <div className="flex gap-2 pt-1">
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => {
+                    recent.clear();
+                    setConfirmClearRecent(false);
+                  }}
+                >
+                  Clear all
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setConfirmClearRecent(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            }
+          />
+        )}
       </section>
 
       {/* Account */}
@@ -134,15 +203,6 @@ export function SettingsClient() {
             Secure File Upload Validator
           </h3>
           <UploadValidator />
-        </div>
-
-        <div className="border-t border-border pt-3">
-          <Link
-            href="/classic"
-            className="text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm px-1"
-          >
-            Open classic layout
-          </Link>
         </div>
       </section>
 

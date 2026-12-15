@@ -19,6 +19,7 @@ import { MAX_SCAN_PAGES, isPdfFile } from "@/features/ocr/imageUtils";
 import { normalizeImageOrientation } from "@/lib/imageOrientation";
 import { getHub, type Tool } from "@/lib/tools";
 import { usePendingToolFiles } from "@/lib/usePendingToolFiles";
+import { useUnsavedChangesGuard } from "@/lib/unsavedChanges";
 
 const STEPS = [
   { id: "add", label: "Add pages" },
@@ -26,7 +27,7 @@ const STEPS = [
   { id: "export", label: "Export" },
 ];
 
-const MAX_CONCURRENT_OCR = 2;
+const MAX_CONCURRENT_OCR = 1;
 
 export function ScanFlow({ tool }: { tool: Tool }) {
   const hub = getHub(tool.hub);
@@ -34,6 +35,7 @@ export function ScanFlow({ tool }: { tool: Tool }) {
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [pages, setPages] = useState<ScanPageItem[]>([]);
+  const [exported, setExported] = useState(false);
   const [pdfReviewPages, setPdfReviewPages] = useState<ReviewPageItem[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [language, setLanguage] = useState("eng");
@@ -96,16 +98,7 @@ export function ScanFlow({ tool }: { tool: Tool }) {
     [reviewPages]
   );
 
-  // Warn before closing/reloading if user has unsaved text edits
-  useEffect(() => {
-    if (!anyEdited) return;
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [anyEdited]);
+  useUnsavedChangesGuard(anyEdited || (pages.length > 0 && !exported));
 
   // Clear state & abort any in-flight OCR on unmount
   useEffect(() => {
@@ -119,6 +112,7 @@ export function ScanFlow({ tool }: { tool: Tool }) {
   const handlePagesChange = (next: ScanPageItem[]) => {
     setPages(next);
     setPdfReviewPages([]);
+    setExported(false);
     setExtractError(null);
   };
 
@@ -441,6 +435,7 @@ export function ScanFlow({ tool }: { tool: Tool }) {
     abortRef.current?.abort();
     setPages([]);
     setPdfReviewPages([]);
+    setExported(false);
     setCurrentPage(1);
     setExtractError(null);
     setIsReading(false);
@@ -540,6 +535,7 @@ export function ScanFlow({ tool }: { tool: Tool }) {
           preprocess={preprocess}
           onBack={() => setStep(2)}
           onScanAnother={handleResetAll}
+          onExportSuccess={() => setExported(true)}
         />
       )}
     </div>

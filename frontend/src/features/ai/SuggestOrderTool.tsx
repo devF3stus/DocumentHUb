@@ -16,14 +16,23 @@ import {
   suggestDocumentOrder,
   type OrderSuggestionResult,
 } from "@/features/ai/api";
-import { extractDocumentText } from "@/lib/extractText";
+import {
+  extractDocumentText,
+  needsServerExtraction,
+} from "@/lib/extractText";
 import { getExtension } from "@/lib/files";
 import { usePendingFiles } from "@/lib/pendingFiles";
 import type { Tool } from "@/lib/tools";
 import { usePendingToolFiles } from "@/lib/usePendingToolFiles";
 import { useToolRun } from "@/lib/useToolRun";
 
-type EntryStatus = "queued" | "reading" | "ready" | "needs-ocr" | "error";
+type EntryStatus =
+  | "queued"
+  | "needs-read"
+  | "reading"
+  | "ready"
+  | "needs-ocr"
+  | "error";
 
 interface OrderEntry {
   id: string;
@@ -200,7 +209,7 @@ export function SuggestOrderTool({ tool }: { tool: Tool }) {
           return {
             id,
             file: f,
-            status: "queued",
+            status: needsServerExtraction(f) ? "needs-read" : "queued",
             snippet: "",
           };
         });
@@ -325,6 +334,17 @@ export function SuggestOrderTool({ tool }: { tool: Tool }) {
                           <Spinner size="sm" />
                           Reading
                         </span>
+                      )}
+                      {entry.status === "needs-read" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            enqueueExtraction(entry.id, entry.file, false)
+                          }
+                        >
+                          Read this document
+                        </Button>
                       )}
                       {entry.status === "ready" && (
                         <Badge variant="success">Ready</Badge>

@@ -50,6 +50,7 @@ export interface Tool {
   minFiles?: number;
   orderMatters?: boolean;
   requiresAi?: boolean;
+  popularFor?: string[];
   keywords: string[];
   endpoints: string[];
 }
@@ -167,6 +168,7 @@ export const TOOLS: Tool[] = [
     multiple: true,
     minFiles: 2,
     orderMatters: true,
+    popularFor: [".pdf"],
     keywords: ["combine", "join", "merge", "append", "bundle"],
     endpoints: ["/api/v1/pdf/merge"],
   },
@@ -203,7 +205,7 @@ export const TOOLS: Tool[] = [
     route: "/pdf/delete",
     accepts: PDF_ACCEPT,
     multiple: false,
-    keywords: ["delete", "remove", "drop", "pages"],
+    keywords: ["delete", "remove", "remove pages", "drop", "pages"],
     endpoints: ["/api/v1/pdf/delete"],
   },
   {
@@ -227,7 +229,7 @@ export const TOOLS: Tool[] = [
     route: "/pdf/rotate",
     accepts: PDF_ACCEPT,
     multiple: false,
-    keywords: ["rotate", "turn", "orientation", "90", "180"],
+    keywords: ["rotate", "turn", "turn pages", "flip", "orientation", "90", "180"],
     endpoints: ["/api/v1/pdf/rotate"],
   },
   {
@@ -239,7 +241,8 @@ export const TOOLS: Tool[] = [
     route: "/pdf/compress",
     accepts: PDF_ACCEPT,
     multiple: false,
-    keywords: ["smaller", "reduce size", "shrink", "compress", "optimize"],
+    popularFor: [".pdf"],
+    keywords: ["smaller", "make smaller", "reduce size", "shrink", "compress", "optimize"],
     endpoints: ["/api/v1/pdf/compress"],
   },
   {
@@ -289,7 +292,8 @@ export const TOOLS: Tool[] = [
     route: "/convert/pdf-to-docx",
     accepts: PDF_ACCEPT,
     multiple: false,
-    keywords: ["word", "docx", "pdf", "editable", "convert"],
+    popularFor: [".pdf"],
+    keywords: ["word", "docx", "pdf", "pdf to word", "editable", "convert"],
     endpoints: ["/api/v1/convert/pdf-to-docx"],
   },
   {
@@ -301,7 +305,8 @@ export const TOOLS: Tool[] = [
     route: "/convert/docx-to-pdf",
     accepts: DOCX_ACCEPT,
     multiple: false,
-    keywords: ["word", "docx", "pdf", "convert", "export"],
+    popularFor: [".docx"],
+    keywords: ["word", "docx", "pdf", "word to pdf", "convert", "export"],
     endpoints: ["/api/v1/convert/docx-to-pdf"],
   },
   {
@@ -315,7 +320,8 @@ export const TOOLS: Tool[] = [
     multiple: true,
     minFiles: 1,
     orderMatters: true,
-    keywords: ["combine", "join", "png", "jpg", "photo", "pdf"],
+    popularFor: [".png", ".jpg", ".jpeg"],
+    keywords: ["combine", "join", "png", "jpg", "jpg to pdf", "photo", "pdf"],
     endpoints: ["/api/v1/convert/images-to-pdf"],
   },
   {
@@ -365,6 +371,7 @@ export const TOOLS: Tool[] = [
     route: "/convert/txt-to-docx",
     accepts: TXT_ACCEPT,
     multiple: false,
+    popularFor: [".txt"],
     keywords: ["text", "word", "docx", "convert"],
     endpoints: ["/api/v1/convert/txt-to-docx"],
   },
@@ -403,6 +410,7 @@ export const TOOLS: Tool[] = [
     route: "/ocr/scan",
     accepts: OCR_ACCEPT,
     multiple: true,
+    popularFor: [".png", ".jpg", ".jpeg", ".tiff", ".tif"],
     keywords: ["scan", "ocr", "photo to text", "image to text", "camera", "tiff"],
     endpoints: ["/api/v1/ocr/extract", "/api/v1/ocr/export"],
   },
@@ -430,7 +438,8 @@ export const TOOLS: Tool[] = [
     accepts: TEXT_OR_DOC_ACCEPT,
     multiple: false,
     requiresAi: true,
-    keywords: ["summary", "tldr", "key points", "ai", "brief"],
+    popularFor: [".pdf", ".txt"],
+    keywords: ["summary", "summarize", "tldr", "key points", "ai", "brief"],
     endpoints: ["/api/v1/ai/summarize"],
   },
   {

@@ -1,6 +1,6 @@
 import { getExtension } from "@/lib/files";
 
-export const MAX_SCAN_PAGES = 20;
+export const MAX_SCAN_PAGES = 10;
 
 export function isPdfFile(file: File): boolean {
   return getExtension(file.name) === ".pdf" || file.type === "application/pdf";

@@ -14,7 +14,7 @@ from app.services.ai.exceptions import (
 )
 from app.services.ai.mock_provider import MockAIProvider
 from app.services.ai.openrouter_provider import OpenRouterProvider
-from app.services.ai.usage_tracker import usage_tracker
+from app.services.ai.usage_store import reset_usage_store_cache
 
 
 async def _post_json(endpoint: str, payload: dict) -> httpx.Response:
@@ -41,7 +41,8 @@ def test_ai_factory_switches_providers_cleanly(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_all_ai_endpoints_work_with_mock_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    usage_tracker.reset()
+    reset_usage_store_cache()
+    monkeypatch.setattr(settings, "ai_usage_store", "memory")
     monkeypatch.setattr(settings, "ai_provider", "mock")
 
     status_res = asyncio.run(_get("/api/v1/ai/status"))
@@ -97,7 +98,8 @@ def test_openrouter_missing_key_returns_503_while_health_works(monkeypatch: pyte
 
 
 def test_openrouter_prompt_injection_guardrail_and_error_handling(monkeypatch: pytest.MonkeyPatch) -> None:
-    usage_tracker.reset()
+    reset_usage_store_cache()
+    monkeypatch.setattr(settings, "ai_usage_store", "memory")
     monkeypatch.setattr(settings, "openrouter_api_key", "test-key-never-logged")
     monkeypatch.setattr(settings, "ai_max_retries", 1)
 
@@ -133,7 +135,8 @@ def test_openrouter_prompt_injection_guardrail_and_error_handling(monkeypatch: p
 
 
 def test_daily_usage_quota_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
-    usage_tracker.reset()
+    reset_usage_store_cache()
+    monkeypatch.setattr(settings, "ai_usage_store", "memory")
     monkeypatch.setattr(settings, "ai_provider", "mock")
     monkeypatch.setattr(settings, "ai_daily_request_limit", 1)
 
@@ -142,4 +145,5 @@ def test_daily_usage_quota_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
 
     second = asyncio.run(_post_json("/api/v1/ai/summarize", {"text": "Doc 2"}))
     assert second.status_code == 429
-    usage_tracker.reset()
+    reset_usage_store_cache()
+    monkeypatch.setattr(settings, "ai_usage_store", "memory")
