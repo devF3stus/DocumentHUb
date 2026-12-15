@@ -17,12 +17,14 @@ import {
 } from "@/features/ai/AiTextOrFileInput";
 import { AiToolGate } from "@/features/ai/AiToolGate";
 import { summarizeDocument, type SummaryResult } from "@/features/ai/api";
+import { useRecent } from "@/features/recent/RecentProvider";
 import { getOutputFilename } from "@/lib/files";
 import type { Tool } from "@/lib/tools";
 import { usePendingToolFiles } from "@/lib/usePendingToolFiles";
 import { useToolRun } from "@/lib/useToolRun";
 
 export function SummarizeTool({ tool }: { tool: Tool }) {
+  const recent = useRecent();
   const [doc, setDoc] = useState<AiDocumentState>(createEmptyAiDocumentState);
   const [preloadFile, setPreloadFile] = useState<File | null>(null);
   const [wordLoading, setWordLoading] = useState(false);
@@ -88,6 +90,10 @@ export function SummarizeTool({ tool }: { tool: Tool }) {
         ? `Summary of ${doc.file.name}`
         : "Document Summary";
       const { blob } = await generateDocx(combinedText, wordTitle);
+      recent.addResult(blob, docxDownloadName, {
+        sourceToolId: tool.id,
+        sourceLabel: tool.name,
+      });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

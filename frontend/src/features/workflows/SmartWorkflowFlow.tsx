@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Sparkles, Trash2 } from "lucide-react";
+import { Download, ArrowDown, ArrowUp, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileDropzone } from "@/components/shared/FileDropzone";
 import { ImageThumbnail } from "@/components/shared/ImageThumbnail";
@@ -13,8 +13,10 @@ import { IconButton } from "@/components/ui/IconButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { Toggle } from "@/components/ui/Toggle";
+import { AiPrivacyNote } from "@/features/ai/AiPrivacyNote";
 import { suggestDocumentOrder } from "@/features/ai/api";
 import {
+  WORKFLOW_JOB_STORAGE_KEY,
   analyzeWorkflowDocuments,
   downloadWorkflowResult,
   startWorkflowBuild,
@@ -32,6 +34,7 @@ import { useAiStatus } from "@/lib/hooks/useAiStatus";
 import { normalizeImageOrientation } from "@/lib/imageOrientation";
 import { getTool, type Tool } from "@/lib/tools";
 import { usePendingToolFiles } from "@/lib/usePendingToolFiles";
+import { useUnsavedChangesGuard } from "@/lib/unsavedChanges";
 import type { BlobToolResult } from "@/lib/useToolRun";
 
 const STEPS = [
@@ -40,8 +43,6 @@ const STEPS = [
   { id: "build", label: "Build" },
   { id: "download", label: "Download" },
 ];
-
-const JOB_STORAGE_KEY = "dochub-workflow-job";
 
 interface StoredJobRef {
   jobId: string;
@@ -86,7 +87,7 @@ function formatElapsed(seconds: number): string {
 function readStoredJob(): StoredJobRef | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.sessionStorage.getItem(JOB_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(WORKFLOW_JOB_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredJobRef>;
     if (
@@ -106,9 +107,9 @@ function readStoredJob(): StoredJobRef | null {
 function saveStoredJob(ref: StoredJobRef | null): void {
   if (typeof window === "undefined") return;
   if (!ref) {
-    window.sessionStorage.removeItem(JOB_STORAGE_KEY);
+    window.sessionStorage.removeItem(WORKFLOW_JOB_STORAGE_KEY);
   } else {
-    window.sessionStorage.setItem(JOB_STORAGE_KEY, JSON.stringify(ref));
+    window.sessionStorage.setItem(WORKFLOW_JOB_STORAGE_KEY, JSON.stringify(ref));
   }
 }
 
@@ -117,6 +118,7 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
   const aiStatus = useAiStatus();
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  useUnsavedChangesGuard(step === 2);
   const [files, setFiles] = useState<File[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
@@ -136,10 +138,11 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
   const [downloadResult, setDownloadResult] = useState<BlobToolResult | null>(
     null
   );
+  const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const analyzeAbortRef = useRef<AbortController | null>(null);
-  const downloadingJobRef = useRef<string | null>(null);
+  const downloadPromiseRef = useRef<Promise<BlobToolResult> | null>(null);
 
   const handlePending = useCallback((loaded: File[]) => {
     if (loaded.length > 0) {
@@ -173,37 +176,15 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
     activeJob?.startedAt
   );
 
-  // Automatically fetch the completed PDF when polling reports "completed"
+  // Move to Step 4 when polling reports "completed" (never download in an effect)
   useEffect(() => {
-    if (
-      step !== 3 ||
-      !activeJob ||
-      jobProgress.job?.status !== "completed" ||
-      downloadingJobRef.current === activeJob.jobId
-    ) {
-      return;
-    }
-
-    downloadingJobRef.current = activeJob.jobId;
-    const fallbackName = `${sanitizeOutputStem(activeJob.outputName)}.pdf`;
-
-    void downloadWorkflowResult(activeJob.jobId, fallbackName)
-      .then((res) => {
-        saveStoredJob(null);
-        setActiveJob(null);
+    if (step === 3 && activeJob && jobProgress.job?.status === "completed") {
+      const id = requestAnimationFrame(() => {
         setResumedBanner(false);
-        setDownloadResult(res);
-        setDownloadError(null);
         setStep(4);
-      })
-      .catch((err) => {
-        saveStoredJob(null);
-        setDownloadError(
-          err instanceof Error
-            ? err.message
-            : "Could not download the combined PDF."
-        );
       });
+      return () => cancelAnimationFrame(id);
+    }
   }, [activeJob, jobProgress.job?.status, step]);
 
   // Clear stored job when it fails or expires
@@ -358,7 +339,7 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
         outputName: safeStem,
         startedAt: Date.now(),
       };
-      downloadingJobRef.current = null;
+      downloadPromiseRef.current = null;
       saveStoredJob(ref);
       setActiveJob(ref);
       setResumedBanner(false);
@@ -383,7 +364,7 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
   const handleResetAll = () => {
     analyzeAbortRef.current?.abort();
     saveStoredJob(null);
-    downloadingJobRef.current = null;
+    downloadPromiseRef.current = null;
     setFiles([]);
     setWorkflowId(null);
     setOriginalOrderDocs([]);
@@ -395,9 +376,69 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
     setActiveJob(null);
     setResumedBanner(false);
     setDownloadResult(null);
+    setDownloading(false);
     setDownloadError(null);
     setOutputName("combined-documents");
     setStep(1);
+  };
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const resolvedDownloadName = getOutputFilename(
+    [new File([], `${sanitizeOutputStem(outputName)}.pdf`)],
+    resolvedTool,
+    downloadResult?.filename ?? `${sanitizeOutputStem(outputName)}.pdf`,
+    "pdf"
+  );
+
+  const handleDownloadPdf = async () => {
+    if (downloadResult) {
+      triggerBlobDownload(downloadResult.blob, resolvedDownloadName);
+      return;
+    }
+    if (!activeJob || downloading) return;
+    setDownloading(true);
+    setDownloadError(null);
+
+    try {
+      if (!downloadPromiseRef.current) {
+        const fallbackName = `${sanitizeOutputStem(activeJob.outputName)}.pdf`;
+        downloadPromiseRef.current = downloadWorkflowResult(
+          activeJob.jobId,
+          fallbackName
+        );
+      }
+      const res = await downloadPromiseRef.current;
+      saveStoredJob(null);
+      setActiveJob(null);
+      setDownloadResult(res);
+      triggerBlobDownload(
+        res.blob,
+        getOutputFilename(
+          [new File([], `${sanitizeOutputStem(outputName)}.pdf`)],
+          resolvedTool,
+          res.filename,
+          "pdf"
+        )
+      );
+    } catch {
+      downloadPromiseRef.current = null;
+      saveStoredJob(null);
+      setDownloadError(
+        "We couldn't get the file. It may have expired. Please build again."
+      );
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const canUseAiOrder =
@@ -547,6 +588,8 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
               <StatusBanner variant="warning" message={aiOrderError} />
             )}
 
+            {canUseAiOrder && <AiPrivacyNote />}
+
             <ul className="space-y-2.5">
               {plannedDocs.map((doc, idx) => (
                 <li
@@ -674,7 +717,8 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
             />
             <p className="text-xs text-muted">
               You can leave this page; we&apos;ll keep your job. Come back to
-              Smart Workflows to pick it up.
+              Smart Workflows to pick it up. Your job is kept for about 15
+              minutes.
             </p>
           </div>
 
@@ -734,14 +778,60 @@ export function SmartWorkflowFlow({ tool }: { tool?: Tool }) {
         <ResultPanel
           title="Your combined PDF is ready"
           blob={downloadResult.blob}
-          filename={getOutputFilename(
-            [new File([], `${sanitizeOutputStem(outputName)}.pdf`)],
-            resolvedTool,
-            downloadResult.filename,
-            "pdf"
-          )}
+          filename={resolvedDownloadName}
           onStartOver={handleResetAll}
         />
+      )}
+
+      {step === 4 && !downloadResult && (
+        <div className="rounded-card border border-border bg-surface p-5 shadow-card space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-bold tracking-tight text-text">
+              Your combined PDF is ready
+            </h2>
+            <p className="text-xs text-muted">
+              {resolvedDownloadName} · Your job is kept for about 15 minutes.
+            </p>
+          </div>
+
+          {downloadError ? (
+            <div className="space-y-3">
+              <StatusBanner variant="danger" message={downloadError} />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setDownloadError(null);
+                    setActiveJob(null);
+                    setStep(workflowId ? 2 : 1);
+                  }}
+                >
+                  Back to review
+                </Button>
+                <Button variant="ghost" size="sm" onClick={handleResetAll}>
+                  Combine more documents
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="primary"
+                size="lg"
+                loading={downloading}
+                disabled={downloading}
+                leftIcon={<Download className="h-4 w-4" />}
+                onClick={() => void handleDownloadPdf()}
+              >
+                Download PDF
+              </Button>
+              <Button variant="ghost" size="sm" onClick={handleResetAll}>
+                Combine more documents
+              </Button>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

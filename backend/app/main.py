@@ -21,6 +21,8 @@ app = FastAPI(
     description="Free, privacy-first intelligent document processing API.",
 )
 
+settings.validate_production_secrets()
+
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RateLimitMiddleware)
 
@@ -31,6 +33,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
+    expose_headers=["X-Guest-Token"],
 )
 
 

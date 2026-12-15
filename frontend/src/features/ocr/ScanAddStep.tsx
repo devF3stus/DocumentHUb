@@ -497,6 +497,7 @@ export function ScanAddStep({
 
         <p className="text-xs text-muted">
           For best results: flat surface, good light, whole page in the frame.
+          Larger files and longer documents take more time to read.
         </p>
       </div>
 

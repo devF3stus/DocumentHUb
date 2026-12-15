@@ -1,11 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  getAiIdentityHeaders,
+  persistGuestTokenFromResponse,
+} from "@/features/ai/aiHeaders";
 
 export interface AiUsageStatus {
   used_today: number;
   daily_limit: number;
   remaining_today: number;
+  scope?: "user" | "guest";
+  resets_at?: string;
+  timezone?: string;
+  global_exhausted?: boolean;
+  guest_token?: string;
 }
 
 interface AiStatusApiResponse {
@@ -20,6 +29,7 @@ export interface AiStatusState {
   loading: boolean;
   available: boolean;
   quotaExhausted: boolean;
+  globalExhausted: boolean;
   provider: string;
   model: string;
   usage: AiUsageStatus | null;
@@ -42,6 +52,7 @@ export function useAiStatus(): AiStatusState {
     loading: true,
     available: false,
     quotaExhausted: false,
+    globalExhausted: false,
     provider: "openrouter",
     model: "",
     usage: null,
@@ -52,31 +63,45 @@ export function useAiStatus(): AiStatusState {
 
   const fetchStatus = useCallback(async (isCancelled?: () => boolean) => {
     try {
-      const res = await fetch(`${API_URL}/api/v1/ai/status`);
+      const headers = await getAiIdentityHeaders();
+      const res = await fetch(`${API_URL}/api/v1/ai/status`, { headers });
       const data: AiStatusApiResponse | null = res.ok
         ? ((await res.json()) as AiStatusApiResponse)
         : null;
       if (isCancelled?.()) return;
 
       if (!data) {
+        const errBody = (await res.json().catch(() => ({}))) as {
+          detail?: string;
+        };
         setState((prev) => ({
           ...prev,
           loading: false,
           available: false,
           quotaExhausted: false,
-          reason: "AI status could not be loaded from the server.",
+          globalExhausted: false,
+          reason:
+            typeof errBody.detail === "string" && errBody.detail.trim()
+              ? errBody.detail.trim()
+              : "AI status could not be loaded from the server.",
         }));
         return;
       }
 
+      persistGuestTokenFromResponse(res, data.usage?.guest_token);
+
       const usage = data.usage ?? null;
+      const globalExhausted = Boolean(usage?.global_exhausted);
       const quotaExhausted =
-        data.configured && usage !== null && usage.remaining_today <= 0;
+        data.configured &&
+        usage !== null &&
+        (usage.remaining_today <= 0 || globalExhausted);
 
       setState({
         loading: false,
         available: data.configured,
         quotaExhausted,
+        globalExhausted,
         provider: data.provider,
         model: data.model,
         usage,
@@ -92,6 +117,7 @@ export function useAiStatus(): AiStatusState {
         loading: false,
         available: false,
         quotaExhausted: false,
+        globalExhausted: false,
         reason: "AI service is currently unreachable.",
       }));
     }

@@ -11,7 +11,6 @@ from app.services.ai.schemas import (
     OrderSuggestionResult,
     SummaryResult,
 )
-from app.services.ai.usage_tracker import usage_tracker
 
 
 class MockAIProvider(AIProvider):
@@ -20,7 +19,6 @@ class MockAIProvider(AIProvider):
     provider_name = "mock"
 
     async def summarize_document(self, text: str) -> SummaryResult:
-        usage_tracker.check_and_increment()
         clean = " ".join(text.split())
         snippet = clean[:180] + ("..." if len(clean) > 180 else "")
         return SummaryResult(
@@ -31,7 +29,6 @@ class MockAIProvider(AIProvider):
         )
 
     async def classify_document(self, text: str) -> ClassificationResult:
-        usage_tracker.check_and_increment()
         lower = text.lower()
         if "curriculum vitae" in lower or "experience" in lower or "resume" in lower:
             category = "CV/Resume"
@@ -49,7 +46,6 @@ class MockAIProvider(AIProvider):
         )
 
     async def extract_information(self, text: str) -> ExtractionResult:
-        usage_tracker.check_and_increment()
         dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", text)
         amounts = re.findall(r"\$\d+(?:,\d{3})*(?:\.\d{2})?", text)
         return ExtractionResult(
@@ -61,7 +57,6 @@ class MockAIProvider(AIProvider):
         )
 
     async def suggest_filename(self, text: str, current_filename: str = "") -> FilenameSuggestionResult:
-        usage_tracker.check_and_increment()
         words = [w.lower() for w in re.findall(r"[a-zA-Z0-9]+", text)[:4]]
         slug = "-".join(words) if words else "document"
         return FilenameSuggestionResult(
@@ -71,7 +66,6 @@ class MockAIProvider(AIProvider):
         )
 
     async def compare_documents(self, text_a: str, text_b: str) -> ComparisonResult:
-        usage_tracker.check_and_increment()
         words_a = set(text_a.lower().split())
         words_b = set(text_b.lower().split())
         common = sorted(words_a & words_b)[:5]
@@ -83,7 +77,6 @@ class MockAIProvider(AIProvider):
         )
 
     async def suggest_document_order(self, documents: list[DocumentOrderInput]) -> OrderSuggestionResult:
-        usage_tracker.check_and_increment()
         ordered = [
             OrderedDocumentItem(
                 id=doc.id,

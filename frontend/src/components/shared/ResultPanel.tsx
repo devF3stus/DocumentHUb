@@ -1,10 +1,14 @@
 "use client";
 
 import { ArrowRight, BookmarkPlus, CheckCircle2, Download, RotateCcw } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FileActionsSheet } from "@/components/shared/FileActionsSheet";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useRecent } from "@/features/recent/RecentProvider";
 import { fileTypeLabel, formatBytes } from "@/lib/files";
+import { getToolByRoute, getToolsForFile } from "@/lib/tools";
 
 export interface ResultPanelProps {
   title: string;
@@ -31,7 +35,37 @@ export function ResultPanel({
   onSaveToRecent,
   onStartOver,
 }: ResultPanelProps) {
+  const pathname = usePathname();
+  const recent = useRecent();
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [savedToRecent, setSavedToRecent] = useState(false);
+  const registeredBlobRef = useRef<Blob | null>(null);
+
+  const resultFile = useMemo(() => {
+    if (!blob) return null;
+    return new File([blob], filename, {
+      type: blob.type || mimeType || "application/octet-stream",
+    });
+  }, [blob, filename, mimeType]);
+
+  const hasFollowUpTools = useMemo(() => {
+    if (!resultFile) return false;
+    return getToolsForFile(resultFile).length > 0;
+  }, [resultFile]);
+
+  useEffect(() => {
+    if (!blob || pathname?.startsWith("/dev")) return;
+    if (registeredBlobRef.current === blob) return;
+    registeredBlobRef.current = blob;
+    const sourceTool = pathname ? getToolByRoute(pathname) : undefined;
+    recent.addResult(blob, filename, {
+      sourceToolId: sourceTool?.id,
+      sourceLabel: sourceTool?.name,
+    });
+    const id = requestAnimationFrame(() => setSavedToRecent(true));
+    return () => cancelAnimationFrame(id);
+  }, [blob, filename, pathname, recent]);
 
   useEffect(() => {
     if (!blob) {
@@ -105,11 +139,17 @@ export function ResultPanel({
           </Button>
         )}
 
-        {onContinue && (
+        {(onContinue || hasFollowUpTools) && (
           <Button
             variant="secondary"
             rightIcon={<ArrowRight className="h-4 w-4" />}
-            onClick={onContinue}
+            onClick={() => {
+              if (onContinue) {
+                onContinue();
+              } else {
+                setSheetOpen(true);
+              }
+            }}
           >
             Do something else with this file
           </Button>
@@ -125,6 +165,21 @@ export function ResultPanel({
           </Button>
         )}
       </div>
+
+      {savedToRecent && (
+        <p className="text-xs text-muted">
+          {recent.enabled
+            ? "Saved to Recent documents"
+            : "Added to Recent documents for this session"}
+        </p>
+      )}
+
+      <FileActionsSheet
+        open={sheetOpen}
+        file={resultFile}
+        title="What do you want to do with this file?"
+        onClose={() => setSheetOpen(false)}
+      />
     </section>
   );
 }

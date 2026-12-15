@@ -1,5 +1,8 @@
 import { ApiError, type BlobToolResult } from "@/lib/useToolRun";
 
+export const WORKFLOW_JOB_STORAGE_KEY = "dochub-workflow-job";
+export const WORKFLOW_TTL_MS = 15 * 60 * 1000;
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export interface WorkflowDocItem {

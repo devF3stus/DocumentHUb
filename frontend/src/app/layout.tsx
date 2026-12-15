@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
+import { RecentProvider } from "@/features/recent/RecentProvider";
 import { PendingFilesProvider } from "@/lib/pendingFiles";
+import { UnsavedChangesProvider } from "@/lib/unsavedChanges";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -25,7 +27,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col font-sans bg-canvas text-text">
         <ThemeProvider>
-          <PendingFilesProvider>{children}</PendingFilesProvider>
+          <RecentProvider>
+            <PendingFilesProvider>
+              <UnsavedChangesProvider>{children}</UnsavedChangesProvider>
+            </PendingFilesProvider>
+          </RecentProvider>
         </ThemeProvider>
       </body>
     </html>

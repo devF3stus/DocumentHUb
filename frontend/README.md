@@ -1,36 +1,41 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# DocumentHub Frontend
 
-## Getting Started
+Next.js 16 (React 19, TypeScript, Tailwind CSS v4) frontend for DocumentHub.
 
-First, run the development server:
+## Running Locally
 
 ```bash
+cd frontend
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Set `NEXT_PUBLIC_API_URL` in `.env.local` (defaults to `http://localhost:8000`).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+To lint and create a production build:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run lint
+npm run build
+```
 
-## Learn More
+## Folder Structure
 
-To learn more about Next.js, take a look at the following resources:
+* `src/app/` — App Router routes (`/`, `/folders`, `/tools`, `/settings`, `/[hub]`, `/[hub]/[tool]`, and dev-only `/dev/components`).
+* `src/components/ui/` — Theme-aware primitive UI components using semantic design tokens.
+* `src/components/shared/` — Reusable feature components (`ToolPage`, `FileDropzone`, `ResultPanel`, `FileActionsSheet`, `DocumentCard`, `StepIndicator`, `PdfPreview`).
+* `src/features/` — Domain modules (`pdf/`, `convert/`, `ocr/`, `ai/`, `workflows/`, `recent/`) and `toolComponents.ts`.
+* `src/lib/` — Tool registry (`tools.ts`, `tools.coverage.ts`), client text extraction (`extractText.ts`), EXIF orientation normalization (`imageOrientation.ts`), pending file handoff (`pendingFiles.tsx`), unsaved changes guard (`unsavedChanges.tsx`), and shared hooks (`hooks/`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Adding a New Tool
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Add the tool definition to `TOOLS` in `src/lib/tools.ts` (and its endpoint to `ALL_DOCUMENTED_ENDPOINTS` in `src/lib/tools.coverage.ts`).
+2. Create the tool component under `src/features/<hub>/` using `ToolPage`, `FileDropzone`, `useToolRun`, and `ResultPanel`.
+3. Register the component in `TOOL_COMPONENTS` in `src/features/toolComponents.ts`.
 
-## Deploy on Vercel
+## Privacy Rules
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+* Never store file contents, images, or extracted/edited text in `localStorage`, `sessionStorage`, or IndexedDB.
+* `RecentProvider` persists only file metadata (`dochub-recent-v1`) when enabled (`dochub-recent-enabled`) and keeps up to 10 files (100 MB max) in an in-memory LRU cache that clears on reload or sign-out.
+* `SmartWorkflowFlow` stores only `{ jobId, outputName, startedAt }` in `sessionStorage` (`dochub-workflow-job`) for active 15-minute jobs.
+* AI requests store only an anonymous signed guest token (`dochub-guest-token` in `localStorage`) when not signed in, used to enforce personal daily AI limits.

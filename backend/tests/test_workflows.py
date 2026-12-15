@@ -9,7 +9,7 @@ import pytest
 
 from app.core.config import settings
 from app.main import app
-from app.services.ai.usage_tracker import usage_tracker
+from app.services.ai.usage_store import reset_usage_store_cache
 
 
 def _make_pdf(text: str) -> bytes:
@@ -69,7 +69,7 @@ async def _run_full_workflow(use_ai: bool) -> tuple[dict, bytes]:
 
 
 def test_smart_workflow_with_mock_ai(monkeypatch: pytest.MonkeyPatch) -> None:
-    usage_tracker.reset()
+    reset_usage_store_cache()
     monkeypatch.setattr(settings, "ai_provider", "mock")
     analyzed, merged_pdf = asyncio.run(_run_full_workflow(use_ai=True))
     assert analyzed["ai_used"] is True
